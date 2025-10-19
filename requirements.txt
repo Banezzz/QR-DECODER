@@ -1,0 +1,15 @@
+# QR Code Processing
+qrcode==7.4.2
+pyzbar==0.1.9  # Will try standard version first
+opencv-python==4.9.0.80
+
+# Image Processing
+Pillow==10.2.0
+numpy==1.24.3
+
+# Web Framework
+Flask==3.0.0
+Werkzeug==3.0.1
+
+# Additional Dependencies
+python-dotenv==1.0.0

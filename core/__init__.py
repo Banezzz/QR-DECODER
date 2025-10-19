@@ -1,0 +1,1 @@
+# Core QR code processing modules

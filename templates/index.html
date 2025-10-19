@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QR Code Encoder/Decoder - Privacy First</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script src="{{ url_for('static', filename='qr-client.js') }}"></script>
+</head>
+<body>
+    <div class="container">
+        <h1>QR Code Encoder/Decoder</h1>
+        <div id="privacy-indicator" style="text-align: center; margin: 10px 0; font-size: 14px;"></div>
+
+        <div class="tabs">
+            <button class="tab-button active" onclick="showTab('decode')">Decode QR</button>
+            <button class="tab-button" onclick="showTab('encode')">Encode QR</button>
+            <button class="tab-button" onclick="showTab('esim')">eSIM Helper</button>
+        </div>
+
+        <!-- Decode Tab -->
+        <div id="decode-tab" class="tab-content active">
+            <h2>Decode QR Code</h2>
+
+            <div class="upload-section">
+                <div class="upload-methods">
+                    <button class="method-btn active" onclick="showUploadMethod('file')">Upload File</button>
+                    <button class="method-btn" onclick="showUploadMethod('paste')">Paste Image</button>
+                    <button class="method-btn" onclick="showUploadMethod('camera')">Camera</button>
+                </div>
+
+                <div id="file-upload" class="upload-method active">
+                    <input type="file" id="file-input" accept="image/*" onchange="handleFileSelect(event)">
+                    <label for="file-input" class="file-label">
+                        Choose Image or Drop Here
+                    </label>
+                </div>
+
+                <div id="paste-upload" class="upload-method">
+                    <div class="paste-area" contenteditable="true"
+                         onpaste="handlePaste(event)"
+                         placeholder="Paste image here (Ctrl+V)">
+                    </div>
+                </div>
+
+                <div id="camera-upload" class="upload-method">
+                    <video id="camera-stream" autoplay></video>
+                    <button class="btn btn-primary" onclick="captureFromCamera()">Capture</button>
+                    <button class="btn btn-secondary" onclick="stopCamera()">Stop Camera</button>
+                </div>
+            </div>
+
+            <div id="decode-preview" class="preview-section">
+                <img id="preview-image" alt="Preview">
+            </div>
+
+            <button class="btn btn-primary" onclick="decodeQR()">Decode QR Code</button>
+
+            <div id="decode-result" class="result-section">
+                <h3>Decoded Result:</h3>
+                <div class="result-content">
+                    <textarea id="decoded-text" readonly placeholder="Decoded text will appear here"></textarea>
+                    <button class="btn btn-secondary" onclick="copyToClipboard('decoded-text')">Copy</button>
+                </div>
+                <div id="esim-info" class="esim-details"></div>
+            </div>
+        </div>
+
+        <!-- Encode Tab -->
+        <div id="encode-tab" class="tab-content">
+            <h2>Encode QR Code</h2>
+
+            <div class="encode-form">
+                <div class="form-group">
+                    <label for="encode-text">Text to Encode:</label>
+                    <textarea id="encode-text" rows="5"
+                              placeholder="Enter text or paste LPA string here"></textarea>
+                </div>
+
+                <div class="advanced-options">
+                    <button class="toggle-btn" onclick="toggleAdvanced()">
+                        Advanced Options ▼
+                    </button>
+
+                    <div id="advanced-panel" class="advanced-panel">
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="error-correction">Error Correction:</label>
+                                <select id="error-correction">
+                                    <option value="L">Low (7%)</option>
+                                    <option value="M" selected>Medium (15%)</option>
+                                    <option value="Q">Quartile (25%)</option>
+                                    <option value="H">High (30%)</option>
+                                </select>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="qr-style">Style:</label>
+                                <select id="qr-style">
+                                    <option value="square">Square</option>
+                                    <option value="rounded">Rounded</option>
+                                    <option value="circle">Circle</option>
+                                    <option value="gapped">Gapped</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="box-size">Box Size:</label>
+                                <input type="number" id="box-size" value="10" min="1" max="50">
+                            </div>
+
+                            <div class="form-group">
+                                <label for="border">Border:</label>
+                                <input type="number" id="border" value="4" min="0" max="20">
+                            </div>
+                        </div>
+
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="fill-color">QR Color:</label>
+                                <input type="color" id="fill-color" value="#000000">
+                            </div>
+
+                            <div class="form-group">
+                                <label for="back-color">Background:</label>
+                                <input type="color" id="back-color" value="#FFFFFF">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <button class="btn btn-primary" onclick="encodeQR()">Generate QR Code</button>
+            </div>
+
+            <div id="encode-result" class="result-section">
+                <div class="qr-display">
+                    <img id="generated-qr" alt="Generated QR Code">
+                </div>
+                <div class="qr-actions">
+                    <button class="btn btn-secondary" onclick="downloadQR()">Download PNG</button>
+                    <button class="btn btn-secondary" onclick="copyQRImage()">Copy Image</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- eSIM Tab -->
+        <div id="esim-tab" class="tab-content">
+            <h2>eSIM QR Code Helper</h2>
+
+            <div class="esim-mode">
+                <button class="mode-btn active" onclick="showEsimMode('generate')">Generate eSIM QR</button>
+                <button class="mode-btn" onclick="showEsimMode('parse')">Parse LPA String</button>
+            </div>
+
+            <div id="esim-generate" class="esim-content active">
+                <h3>Generate eSIM QR Code</h3>
+
+                <div class="form-group">
+                    <label for="sm-dp-address">SM-DP+ Address: *</label>
+                    <input type="text" id="sm-dp-address"
+                           placeholder="e.g., example.esim.provider.com">
+                </div>
+
+                <div class="form-group">
+                    <label for="activation-code">Activation Code: *</label>
+                    <input type="text" id="activation-code"
+                           placeholder="e.g., ACTIVATION-CODE-HERE">
+                </div>
+
+                <div class="form-group">
+                    <label for="confirmation-code">Confirmation Code (Optional):</label>
+                    <input type="text" id="confirmation-code"
+                           placeholder="Leave empty if not required">
+                </div>
+
+                <div class="form-group">
+                    <label for="oid">OID (Optional):</label>
+                    <input type="text" id="oid"
+                           placeholder="Leave empty if not required">
+                </div>
+
+                <button class="btn btn-primary" onclick="generateEsimQR()">Generate eSIM QR</button>
+
+                <div class="lpa-preview">
+                    <h4>LPA String Preview:</h4>
+                    <textarea id="lpa-preview" readonly></textarea>
+                </div>
+            </div>
+
+            <div id="esim-parse" class="esim-content">
+                <h3>Parse LPA String</h3>
+
+                <div class="form-group">
+                    <label for="lpa-input">LPA String:</label>
+                    <textarea id="lpa-input" rows="3"
+                              placeholder="Paste LPA string here (e.g., LPA:1$...)"></textarea>
+                </div>
+
+                <button class="btn btn-primary" onclick="parseLPA()">Parse LPA</button>
+
+                <div id="lpa-parse-result" class="parse-result">
+                    <table>
+                        <tr>
+                            <th>Field</th>
+                            <th>Value</th>
+                        </tr>
+                        <tr>
+                            <td>Version</td>
+                            <td id="parse-version"></td>
+                        </tr>
+                        <tr>
+                            <td>SM-DP+ Address</td>
+                            <td id="parse-sm-dp"></td>
+                        </tr>
+                        <tr>
+                            <td>Activation Code</td>
+                            <td id="parse-activation"></td>
+                        </tr>
+                        <tr>
+                            <td>Confirmation Code</td>
+                            <td id="parse-confirmation"></td>
+                        </tr>
+                        <tr>
+                            <td>OID</td>
+                            <td id="parse-oid"></td>
+                        </tr>
+                    </table>
+                </div>
+            </div>
+
+            <div id="esim-qr-result" class="result-section">
+                <img id="esim-qr-image" alt="eSIM QR Code">
+                <div class="qr-actions">
+                    <button class="btn btn-secondary" onclick="downloadEsimQR()">Download</button>
+                    <button class="btn btn-secondary" onclick="copyLPA()">Copy LPA String</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>
