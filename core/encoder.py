@@ -25,17 +25,25 @@ class QREncoder:
         self.last_encoded_text = None
         self.last_qr_image = None
 
-    def _convert_hex_to_rgb(self, hex_color: str) -> tuple:
-        """Convert hex color to RGB tuple"""
-        # Remove # if present
-        hex_color = hex_color.lstrip('#')
+    def _normalize_color(self, color: Any) -> Tuple[int, int, int]:
+        """Normalize named, #hex, bare-hex, or RGB tuple colors into an RGB 3-tuple."""
+        if isinstance(color, (tuple, list)) and len(color) == 3:
+            if all(isinstance(c, int) and not isinstance(c, bool) and 0 <= c <= 255 for c in color):
+                return (color[0], color[1], color[2])
+            raise ValueError('RGB color channels must be integers between 0 and 255')
 
-        # Convert hex to RGB
-        try:
-            return tuple(int(hex_color[i:i+2], 16) for i in (0, 2, 4))
-        except (ValueError, IndexError):
-            # Return default black if conversion fails
-            return (0, 0, 0)
+        if isinstance(color, str):
+            cleaned = color.strip()
+            lower = cleaned.lower()
+            if lower == 'black':
+                return (0, 0, 0)
+            if lower == 'white':
+                return (255, 255, 255)
+            hex_part = cleaned[1:] if cleaned.startswith('#') else cleaned
+            if len(hex_part) == 6 and all(ch in '0123456789abcdefABCDEF' for ch in hex_part):
+                return tuple(int(hex_part[i:i + 2], 16) for i in (0, 2, 4))  # type: ignore[return-value]
+
+        raise ValueError('Invalid color format; expected #RRGGBB, RRGGBB, black, or white')
 
     def encode_text(
         self,
@@ -63,11 +71,8 @@ class QREncoder:
             Dictionary with QR code image data
         """
         try:
-            # Convert hex colors to RGB if needed
-            if fill_color.startswith('#'):
-                fill_color = self._convert_hex_to_rgb(fill_color)
-            if back_color.startswith('#'):
-                back_color = self._convert_hex_to_rgb(back_color)
+            fill_rgb = self._normalize_color(fill_color)
+            back_rgb = self._normalize_color(back_color)
 
             # Map error correction levels
             error_levels = {
@@ -98,13 +103,13 @@ class QREncoder:
                     image_factory=StyledPilImage,
                     module_drawer=module_drawer,
                     color_mask=SolidFillColorMask(
-                        front_color=fill_color,
-                        back_color=back_color
+                        front_color=fill_rgb,
+                        back_color=back_rgb
                     )
                 )
             else:
                 # Fallback to simple image
-                img = qr.make_image(fill_color=fill_color, back_color=back_color)
+                img = qr.make_image(fill_color=fill_rgb, back_color=back_rgb)
 
             # Convert to base64
             buffered = io.BytesIO()

@@ -5,7 +5,9 @@ let generatedQRData = null;
 let currentLPAString = null;
 
 // Tab switching
-function showTab(tabName) {
+function showTab(tabName, evt) {
+    const activeEvent = evt || (typeof window !== 'undefined' ? window.event : null);
+
     // Hide all tabs
     document.querySelectorAll('.tab-content').forEach(tab => {
         tab.classList.remove('active');
@@ -16,12 +18,18 @@ function showTab(tabName) {
 
     // Show selected tab
     document.getElementById(`${tabName}-tab`).classList.add('active');
-    event.target.classList.add('active');
+    if (activeEvent && activeEvent.currentTarget) {
+        activeEvent.currentTarget.classList.add('active');
+    } else if (activeEvent && activeEvent.target) {
+        activeEvent.target.classList.add('active');
+    }
     currentTab = tabName;
 }
 
 // Upload method switching
-function showUploadMethod(method) {
+function showUploadMethod(method, evt) {
+    const activeEvent = evt || (typeof window !== 'undefined' ? window.event : null);
+
     document.querySelectorAll('.upload-method').forEach(m => {
         m.classList.remove('active');
     });
@@ -30,7 +38,11 @@ function showUploadMethod(method) {
     });
 
     document.getElementById(`${method}-upload`).classList.add('active');
-    event.target.classList.add('active');
+    if (activeEvent && activeEvent.currentTarget) {
+        activeEvent.currentTarget.classList.add('active');
+    } else if (activeEvent && activeEvent.target) {
+        activeEvent.target.classList.add('active');
+    }
 
     if (method === 'camera') {
         startCamera();
@@ -142,21 +154,40 @@ async function decodeQR() {
     }
 }
 
-// Display eSIM information
+// Display eSIM information safely without HTML string interpolation
 function displayEsimInfo(esimInfo) {
     const container = document.getElementById('esim-info');
-    container.innerHTML = `
-        <h4>eSIM Information Detected</h4>
-        <p><strong>SM-DP+ Address:</strong> ${esimInfo.sm_dp_address || 'N/A'}</p>
-        <p><strong>Activation Code:</strong> ${esimInfo.activation_code || 'N/A'}</p>
-        <p><strong>Confirmation Code:</strong> ${esimInfo.confirmation_code || 'N/A'}</p>
-        <p><strong>OID:</strong> ${esimInfo.oid || 'N/A'}</p>
-    `;
+    container.replaceChildren();
+
+    const heading = document.createElement('h4');
+    heading.textContent = 'eSIM Information Detected';
+    container.appendChild(heading);
+
+    const fields = [
+        ['SM-DP+ Address:', esimInfo.sm_dp_address || 'N/A'],
+        ['Activation Code:', esimInfo.activation_code || 'N/A'],
+        ['Confirmation Code:', esimInfo.confirmation_code || 'N/A'],
+        ['OID:', esimInfo.oid || 'N/A']
+    ];
+
+    fields.forEach(([label, value]) => {
+        const p = document.createElement('p');
+        const strong = document.createElement('strong');
+        strong.textContent = label;
+        p.appendChild(strong);
+        p.appendChild(document.createTextNode(' ' + value));
+        container.appendChild(p);
+    });
+
     container.classList.add('show');
 }
 
 // Encode QR Code (using unified client/server approach)
-async function encodeQR() {
+async function onEncodeClick(evt) {
+    if (evt && evt.preventDefault) {
+        evt.preventDefault();
+    }
+
     const text = document.getElementById('encode-text').value.trim();
     if (!text) {
         alert('Please enter text to encode');
@@ -165,8 +196,8 @@ async function encodeQR() {
 
     const options = {
         error_correction: document.getElementById('error-correction').value,
-        box_size: parseInt(document.getElementById('box-size').value),
-        border: parseInt(document.getElementById('border').value),
+        box_size: parseInt(document.getElementById('box-size').value, 10),
+        border: parseInt(document.getElementById('border').value, 10),
         fill_color: document.getElementById('fill-color').value,
         back_color: document.getElementById('back-color').value,
         style: document.getElementById('qr-style').value
@@ -182,29 +213,54 @@ async function encodeQR() {
             document.getElementById('generated-qr').classList.add('show');
             document.getElementById('encode-result').classList.add('show');
         } else {
-            alert('Failed to generate QR code: ' + (result.error || 'Unknown error'));
+            // If no success, try server mode
+            console.log('Client mode failed, trying server mode...');
+            const serverResult = await window.QRClient.encode(text, { ...options, _force_server: true });
+
+            if (serverResult.success || serverResult.image_data_url) {
+                generatedQRData = serverResult;
+                document.getElementById('generated-qr').src = serverResult.image_data_url;
+                document.getElementById('generated-qr').classList.add('show');
+                document.getElementById('encode-result').classList.add('show');
+            } else {
+                alert('Failed to generate QR code. Please try again.');
+            }
         }
     } catch (err) {
-        alert('Error generating QR code: ' + (err.message || err));
+        console.error('Error generating QR code:', err);
+
+        let errorMsg = 'Failed to generate QR code';
+        if (err && err.message) {
+            errorMsg = err.message;
+        } else if (err && typeof err === 'string') {
+            errorMsg = err;
+        } else if (err && err.toString && err.toString() !== '[object Object]' && err.toString() !== '[object Event]') {
+            errorMsg = err.toString();
+        }
+
+        alert(errorMsg);
     }
 }
 
 // Advanced options toggle
-function toggleAdvanced() {
+function toggleAdvanced(evt) {
+    const activeEvent = evt || (typeof window !== 'undefined' ? window.event : null);
     const panel = document.getElementById('advanced-panel');
-    const button = event.target;
+    const button = (activeEvent && (activeEvent.currentTarget || activeEvent.target)) || document.querySelector('.toggle-btn');
 
     if (panel.classList.contains('show')) {
         panel.classList.remove('show');
-        button.textContent = 'Advanced Options ▼';
+        if (button) button.textContent = 'Advanced Options ▼';
     } else {
         panel.classList.add('show');
-        button.textContent = 'Advanced Options ▲';
+        if (button) button.textContent = 'Advanced Options ▲';
     }
 }
 
 // eSIM functions
-function showEsimMode(mode) {
+function showEsimMode(mode, evt) {
+    const activeEvent = evt || (typeof window !== 'undefined' ? window.event : null);
+
     document.querySelectorAll('.esim-content').forEach(content => {
         content.classList.remove('active');
     });
@@ -213,7 +269,11 @@ function showEsimMode(mode) {
     });
 
     document.getElementById(`esim-${mode}`).classList.add('active');
-    event.target.classList.add('active');
+    if (activeEvent && activeEvent.currentTarget) {
+        activeEvent.currentTarget.classList.add('active');
+    } else if (activeEvent && activeEvent.target) {
+        activeEvent.target.classList.add('active');
+    }
 }
 
 // Update LPA preview
@@ -390,3 +450,6 @@ async function copyQRImage() {
 window.addEventListener('beforeunload', () => {
     stopCamera();
 });
+
+// Backwards-compatibility: keep old global name if referenced by cached HTML
+window.encodeQR = onEncodeClick;

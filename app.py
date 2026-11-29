@@ -18,6 +18,9 @@ app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024  # 16MB max file size
 # Privacy mode - can be set via environment variable
 PRIVACY_MODE = os.environ.get('PRIVACY_MODE', 'hybrid').lower()  # 'client', 'server', or 'hybrid'
 
+# Static assets cache buster (increase this value to invalidate browser cache)
+STATIC_VERSION = os.environ.get('STATIC_VERSION', '2')
+
 # Ensure upload directory exists
 os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
 
@@ -45,7 +48,7 @@ def allowed_file(filename):
 @app.route('/')
 def index():
     """Main page with encode/decode interface"""
-    return render_template('index.html', privacy_mode=PRIVACY_MODE)
+    return render_template('index.html', privacy_mode=PRIVACY_MODE, static_ver=STATIC_VERSION)
 
 
 @app.route('/api/privacy-info')
