@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>QR Code Encoder/Decoder - Privacy First</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-    <script src="{{ url_for('static', filename='qr-client.js') }}"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v={{ static_ver }}">
+    <script src="{{ url_for('static', filename='qr-client.js') }}?v={{ static_ver }}"></script>
 </head>
 <body>
     <div class="container">
@@ -13,9 +13,9 @@
         <div id="privacy-indicator" style="text-align: center; margin: 10px 0; font-size: 14px;"></div>
 
         <div class="tabs">
-            <button class="tab-button active" onclick="showTab('decode')">Decode QR</button>
-            <button class="tab-button" onclick="showTab('encode')">Encode QR</button>
-            <button class="tab-button" onclick="showTab('esim')">eSIM Helper</button>
+            <button class="tab-button active" onclick="showTab('decode', event)">Decode QR</button>
+            <button class="tab-button" onclick="showTab('encode', event)">Encode QR</button>
+            <button class="tab-button" onclick="showTab('esim', event)">eSIM Helper</button>
         </div>
 
         <!-- Decode Tab -->
@@ -24,9 +24,9 @@
 
             <div class="upload-section">
                 <div class="upload-methods">
-                    <button class="method-btn active" onclick="showUploadMethod('file')">Upload File</button>
-                    <button class="method-btn" onclick="showUploadMethod('paste')">Paste Image</button>
-                    <button class="method-btn" onclick="showUploadMethod('camera')">Camera</button>
+                    <button class="method-btn active" onclick="showUploadMethod('file', event)">Upload File</button>
+                    <button class="method-btn" onclick="showUploadMethod('paste', event)">Paste Image</button>
+                    <button class="method-btn" onclick="showUploadMethod('camera', event)">Camera</button>
                 </div>
 
                 <div id="file-upload" class="upload-method active">
@@ -78,7 +78,7 @@
                 </div>
 
                 <div class="advanced-options">
-                    <button class="toggle-btn" onclick="toggleAdvanced()">
+                    <button class="toggle-btn" onclick="toggleAdvanced(event)">
                         Advanced Options ▼
                     </button>
 
@@ -108,7 +108,7 @@
                         <div class="form-row">
                             <div class="form-group">
                                 <label for="box-size">Box Size:</label>
-                                <input type="number" id="box-size" value="10" min="1" max="50">
+                                <input type="number" id="box-size" value="10" min="1" max="40">
                             </div>
 
                             <div class="form-group">
@@ -131,7 +131,7 @@
                     </div>
                 </div>
 
-                <button class="btn btn-primary" onclick="encodeQR()">Generate QR Code</button>
+                <button class="btn btn-primary" onclick="onEncodeClick(event)">Generate QR Code</button>
             </div>
 
             <div id="encode-result" class="result-section">
@@ -150,8 +150,8 @@
             <h2>eSIM QR Code Helper</h2>
 
             <div class="esim-mode">
-                <button class="mode-btn active" onclick="showEsimMode('generate')">Generate eSIM QR</button>
-                <button class="mode-btn" onclick="showEsimMode('parse')">Parse LPA String</button>
+                <button class="mode-btn active" onclick="showEsimMode('generate', event)">Generate eSIM QR</button>
+                <button class="mode-btn" onclick="showEsimMode('parse', event)">Parse LPA String</button>
             </div>
 
             <div id="esim-generate" class="esim-content active">
@@ -240,6 +240,6 @@
         </div>
     </div>
 
-    <script src="{{ url_for('static', filename='script.js') }}"></script>
+    <script src="{{ url_for('static', filename='script.js') }}?v={{ static_ver }}"></script>
 </body>
 </html>

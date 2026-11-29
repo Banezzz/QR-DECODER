@@ -66,7 +66,8 @@ let qrcodeLoaded = false;
 // Load ZXing library for decoding
 function loadZXing() {
     return new Promise((resolve, reject) => {
-        if (zxingLoaded) {
+        if (zxingLoaded || typeof ZXing !== 'undefined') {
+            zxingLoaded = true;
             resolve();
             return;
         }
@@ -75,9 +76,15 @@ function loadZXing() {
         script.src = 'https://unpkg.com/@zxing/library@latest';
         script.onload = () => {
             zxingLoaded = true;
-            resolve();
+            if (typeof ZXing === 'undefined') {
+                reject(new Error('ZXing library failed to initialize'));
+            } else {
+                resolve();
+            }
         };
-        script.onerror = reject;
+        script.onerror = () => {
+            reject(new Error('Failed to load ZXing library from CDN'));
+        };
         document.head.appendChild(script);
     });
 }
@@ -90,13 +97,26 @@ function loadQRCode() {
             return;
         }
 
+        // Check if already exists in the DOM
+        if (typeof QRCode !== 'undefined') {
+            qrcodeLoaded = true;
+            resolve();
+            return;
+        }
+
         const script = document.createElement('script');
         script.src = 'https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js';
         script.onload = () => {
             qrcodeLoaded = true;
-            resolve();
+            if (typeof QRCode === 'undefined') {
+                reject(new Error('QRCode library failed to initialize'));
+            } else {
+                resolve();
+            }
         };
-        script.onerror = reject;
+        script.onerror = () => {
+            reject(new Error('Failed to load QRCode library from CDN'));
+        };
         document.head.appendChild(script);
     });
 }
@@ -137,9 +157,19 @@ async function decodeQRClient(imageData) {
 
 // Client-side QR encoding
 async function encodeQRClient(text, options = {}) {
-    await loadQRCode();
+    try {
+        await loadQRCode();
+    } catch (loadErr) {
+        console.error('Failed to load QRCode library:', loadErr);
+        throw new Error('Failed to load QR code library. Please check your internet connection.');
+    }
 
     return new Promise((resolve, reject) => {
+        if (typeof QRCode === 'undefined') {
+            reject(new Error('QRCode library not available'));
+            return;
+        }
+
         const opts = {
             width: options.size || 256,
             margin: options.border || 2,
@@ -149,19 +179,25 @@ async function encodeQRClient(text, options = {}) {
             }
         };
 
-        QRCode.toDataURL(text, opts, (err, url) => {
-            if (err) {
-                reject(err);
-            } else {
-                resolve({
-                    success: true,
-                    text: text,
-                    image_data_url: url,
-                    image_base64: url.split(',')[1],
-                    method: 'client-qrcode'
-                });
-            }
-        });
+        try {
+            QRCode.toDataURL(text, opts, (err, url) => {
+                if (err) {
+                    console.error('QRCode generation error:', err);
+                    reject(err);
+                } else {
+                    resolve({
+                        success: true,
+                        text: text,
+                        image_data_url: url,
+                        image_base64: url.split(',')[1],
+                        method: 'client-qrcode'
+                    });
+                }
+            });
+        } catch (e) {
+            console.error('QRCode generation failed:', e);
+            reject(e);
+        }
     });
 }
 
@@ -215,32 +251,59 @@ async function decodeQR(imageData) {
 
 // Unified encode function
 async function encodeQR(text, options = {}) {
-    if (USE_CLIENT_PROCESSING || PRIVACY_MODE === 'client') {
-        // Use client-side processing
-        return await encodeQRClient(text, options);
-    } else {
-        // Use server-side processing
-        const response = await fetch('/api/encode', {
+    // Allow callers to force server usage regardless of current mode
+    const forceServer = options && options._force_server === true;
+
+    if (!forceServer && (USE_CLIENT_PROCESSING || PRIVACY_MODE === 'client')) {
+        // Try client-side processing first
+        try {
+            return await encodeQRClient(text, options);
+        } catch (clientErr) {
+            console.warn('Client-side encoding failed, falling back to server:', clientErr);
+
+            // If we're in strict client mode, throw the error
+            if (PRIVACY_MODE === 'client') {
+                throw clientErr;
+            }
+
+            // Otherwise fall back to server processing
+            console.log('Switching to server-side encoding...');
+        }
+    }
+
+    // Use server-side processing (either as primary or fallback)
+    let response;
+    try {
+        response = await fetch('/api/encode', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 text: text,
                 error_correction: options.error_correction || 'M',
-                box_size: options.box_size || 10,
-                border: options.border || 4,
+                box_size: options.box_size ?? 10,
+                border: options.border ?? 4,
                 fill_color: options.fill_color || '#000000',
                 back_color: options.back_color || '#FFFFFF',
                 style: options.style || 'square'
             })
         });
-
-        if (!response.ok) {
-            const error = await response.json();
-            throw new Error(error.error || 'Encode failed');
-        }
-
-        return await response.json();
+    } catch (networkErr) {
+        const err = networkErr instanceof Error ? networkErr : new Error('Network error during server encode');
+        throw err;
     }
+
+    if (!response.ok) {
+        let message = 'Encode failed';
+        try {
+            const error = await response.json();
+            message = error.error || message;
+        } catch (_) {
+            // ignore JSON parse errors
+        }
+        throw new Error(message);
+    }
+
+    return await response.json();
 }
 
 // Initialize on page load

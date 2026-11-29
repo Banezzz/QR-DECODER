@@ -1,0 +1,31 @@
+[Unit]
+Description=QR Code Encoder/Decoder Service
+After=network.target
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User=qrdecoder
+Group=qrdecoder
+WorkingDirectory=/opt/qr-decoder
+Environment="FLASK_ENV=production"
+Environment="PRIVACY_MODE=hybrid"
+Environment="PATH=/opt/qr-decoder/venv/bin:/usr/local/bin:/usr/bin:/bin"
+# Set SECRET_KEY=<64-hex> in /etc/qr-decoder/qr-decoder.env for stable multi-worker keys
+EnvironmentFile=-/etc/qr-decoder/qr-decoder.env
+
+ExecStart=/opt/qr-decoder/venv/bin/gunicorn --bind 127.0.0.1:56678 --workers 2 --threads 2 --timeout 60 app:app
+
+Restart=always
+RestartSec=5
+
+# Security sandboxing
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
