@@ -1,29 +1,49 @@
 """
 QR Code Encoder Module
-Handles encoding of text data into QR codes
+Handles encoding of text and eSIM LPA data into QR codes with bounded inputs
+and zero singleton retention of sensitive payloads.
 """
 
-import io
 import base64
-from typing import Optional, Dict, Any, Tuple
+import io
+from typing import Any, Dict, Optional, Tuple
+
 import qrcode
-from qrcode.image.styledpil import StyledPilImage
-from qrcode.image.styles.moduledrawers import (
-    SquareModuleDrawer,
-    RoundedModuleDrawer,
-    CircleModuleDrawer,
-    GappedSquareModuleDrawer
-)
-from qrcode.image.styles.colormasks import SolidFillColorMask
 from PIL import Image
+from qrcode.exceptions import DataOverflowError
+from qrcode.image.styledpil import StyledPilImage
+from qrcode.image.styles.colormasks import SolidFillColorMask
+from qrcode.image.styles.moduledrawers import (
+    CircleModuleDrawer,
+    GappedSquareModuleDrawer,
+    RoundedModuleDrawer,
+    SquareModuleDrawer,
+)
+
+MAX_TEXT_LENGTH = 4096
+MIN_BOX_SIZE = 1
+MAX_BOX_SIZE = 40
+MIN_BORDER = 0
+MAX_BORDER = 20
+MAX_IMAGE_PIXELS = 25_000_000
+
+Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
+
+ALLOWED_ERROR_LEVELS = {
+    'L': qrcode.constants.ERROR_CORRECT_L,
+    'M': qrcode.constants.ERROR_CORRECT_M,
+    'Q': qrcode.constants.ERROR_CORRECT_Q,
+    'H': qrcode.constants.ERROR_CORRECT_H,
+}
+
+ALLOWED_STYLES = {'square', 'rounded', 'circle', 'gapped'}
 
 
 class QREncoder:
-    """QR Code encoder with customization options"""
+    """Stateless QR code encoder with strict input bounds."""
 
-    def __init__(self):
-        self.last_encoded_text = None
-        self.last_qr_image = None
+    def __init__(self) -> None:
+        pass
 
     def _normalize_color(self, color: Any) -> Tuple[int, int, int]:
         """Normalize named, #hex, bare-hex, or RGB tuple colors into an RGB 3-tuple."""
@@ -45,107 +65,150 @@ class QREncoder:
 
         raise ValueError('Invalid color format; expected #RRGGBB, RRGGBB, black, or white')
 
+    @staticmethod
+    def _validate_int_range(value: Any, field_name: str, min_val: int, max_val: int) -> int:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError(f'{field_name} must be an integer between {min_val} and {max_val}')
+        if value < min_val or value > max_val:
+            raise ValueError(f'{field_name} must be between {min_val} and {max_val}')
+        return value
+
     def encode_text(
         self,
         text: str,
         error_correction: str = 'M',
         box_size: int = 10,
         border: int = 4,
-        fill_color: str = 'black',
-        back_color: str = 'white',
-        style: str = 'square'
+        fill_color: Any = 'black',
+        back_color: Any = 'white',
+        style: str = 'square',
     ) -> Dict[str, Any]:
         """
-        Encode text into QR code
+        Encode text into a QR code PNG (returned as base64 and data URL).
 
-        Args:
-            text: Text to encode
-            error_correction: Error correction level (L, M, Q, H)
-            box_size: Size of each box in pixels
-            border: Border size in boxes
-            fill_color: QR code color
-            back_color: Background color
-            style: Module style (square, rounded, circle, gapped)
-
-        Returns:
-            Dictionary with QR code image data
+        Raises ValueError when parameters are invalid or exceed safe bounds.
         """
+        if not isinstance(text, str) or not text:
+            raise ValueError('No text provided')
+        if len(text) > MAX_TEXT_LENGTH:
+            raise ValueError(f'Text length must not exceed {MAX_TEXT_LENGTH} characters')
+
+        validated_box_size = self._validate_int_range(
+            box_size, 'box_size', MIN_BOX_SIZE, MAX_BOX_SIZE
+        )
+        validated_border = self._validate_int_range(
+            border, 'border', MIN_BORDER, MAX_BORDER
+        )
+
+        if not isinstance(error_correction, str):
+            raise ValueError('error_correction must be one of L, M, Q, or H')
+        ec_key = error_correction.strip().upper()
+        if ec_key not in ALLOWED_ERROR_LEVELS:
+            raise ValueError('error_correction must be one of L, M, Q, or H')
+
+        if not isinstance(style, str):
+            raise ValueError('style must be one of square, rounded, circle, or gapped')
+        style_key = style.strip().lower()
+        if style_key not in ALLOWED_STYLES:
+            raise ValueError('style must be one of square, rounded, circle, or gapped')
+
+        fill_rgb = self._normalize_color(fill_color)
+        back_rgb = self._normalize_color(back_color)
+
+        qr = qrcode.QRCode(
+            version=None,
+            error_correction=ALLOWED_ERROR_LEVELS[ec_key],
+            box_size=validated_box_size,
+            border=validated_border,
+        )
+        qr.add_data(text)
         try:
-            fill_rgb = self._normalize_color(fill_color)
-            back_rgb = self._normalize_color(back_color)
-
-            # Map error correction levels
-            error_levels = {
-                'L': qrcode.constants.ERROR_CORRECT_L,
-                'M': qrcode.constants.ERROR_CORRECT_M,
-                'Q': qrcode.constants.ERROR_CORRECT_Q,
-                'H': qrcode.constants.ERROR_CORRECT_H
-            }
-
-            # Create QR code instance
-            qr = qrcode.QRCode(
-                version=None,  # Auto-determine version
-                error_correction=error_levels.get(error_correction, qrcode.constants.ERROR_CORRECT_M),
-                box_size=box_size,
-                border=border
-            )
-
-            # Add data and optimize
-            qr.add_data(text)
             qr.make(fit=True)
+        except (DataOverflowError, ValueError) as exc:
+            raise ValueError(
+                'Text exceeds maximum QR code capacity for the selected error correction level'
+            ) from exc
 
-            # Select module drawer style
-            module_drawer = self._get_module_drawer(style)
+        module_drawer = self._get_module_drawer(style_key)
+        if module_drawer:
+            img = qr.make_image(
+                image_factory=StyledPilImage,
+                module_drawer=module_drawer,
+                color_mask=SolidFillColorMask(
+                    front_color=fill_rgb,
+                    back_color=back_rgb,
+                ),
+            )
+        else:
+            img = qr.make_image(fill_color=fill_rgb, back_color=back_rgb)
 
-            # Create styled image
-            if module_drawer:
-                img = qr.make_image(
-                    image_factory=StyledPilImage,
-                    module_drawer=module_drawer,
-                    color_mask=SolidFillColorMask(
-                        front_color=fill_rgb,
-                        back_color=back_rgb
-                    )
-                )
-            else:
-                # Fallback to simple image
-                img = qr.make_image(fill_color=fill_rgb, back_color=back_rgb)
+        buffered = io.BytesIO()
+        try:
+            img.save(buffered, format='PNG')
+            img_base64 = base64.b64encode(buffered.getvalue()).decode('ascii')
+        finally:
+            buffered.close()
+            if hasattr(img, 'close'):
+                img.close()
 
-            # Convert to base64
-            buffered = io.BytesIO()
-            img.save(buffered, format="PNG")
-            img_base64 = base64.b64encode(buffered.getvalue()).decode()
+        result: Dict[str, Any] = {
+            'success': True,
+            'text': text,
+            'image_base64': img_base64,
+            'image_data_url': f'data:image/png;base64,{img_base64}',
+            'qr_version': qr.version,
+            'modules_count': len(qr.modules),
+            'settings': {
+                'error_correction': ec_key,
+                'box_size': validated_box_size,
+                'border': validated_border,
+                'style': style_key,
+            },
+        }
 
-            # Store for reference
-            self.last_encoded_text = text
-            self.last_qr_image = img
+        if self._is_esim_format(text):
+            result['esim_detected'] = True
 
-            result = {
-                'success': True,
-                'text': text,
-                'image_base64': img_base64,
-                'image_data_url': f'data:image/png;base64,{img_base64}',
-                'qr_version': qr.version,
-                'modules_count': len(qr.modules),
-                'settings': {
-                    'error_correction': error_correction,
-                    'box_size': box_size,
-                    'border': border,
-                    'style': style
-                }
-            }
+        return result
 
-            # Add eSIM info if applicable
-            if self._is_esim_format(text):
-                result['esim_detected'] = True
+    @staticmethod
+    def build_lpa_string(
+        sm_dp_address: str,
+        activation_code: str,
+        confirmation_code: Optional[str] = None,
+        oid: Optional[str] = None,
+    ) -> str:
+        """Validate eSIM fields and construct an LPA:1$... string."""
+        if not isinstance(sm_dp_address, str) or not isinstance(activation_code, str):
+            raise ValueError('SM-DP+ address and activation code must be strings')
 
-            return result
+        sm_dp_clean = sm_dp_address.strip()
+        activation_clean = activation_code.strip()
+        if not sm_dp_clean or not activation_clean:
+            raise ValueError('Missing required eSIM parameters')
 
-        except Exception as e:
-            return {
-                'success': False,
-                'error': f'Failed to encode QR code: {str(e)}'
-            }
+        if confirmation_code is not None and not isinstance(confirmation_code, str):
+            raise ValueError('confirmation_code must be a string')
+        if oid is not None and not isinstance(oid, str):
+            raise ValueError('oid must be a string')
+
+        conf_clean = confirmation_code.strip() if confirmation_code else ''
+        oid_clean = oid.strip() if oid else ''
+
+        lpa_parts = ['LPA:1', sm_dp_clean, activation_clean]
+        if conf_clean:
+            lpa_parts.append(conf_clean)
+        elif oid_clean:
+            lpa_parts.append('')
+
+        if oid_clean:
+            lpa_parts.append(oid_clean)
+
+        lpa_string = '$'.join(lpa_parts)
+        if len(lpa_string) > MAX_TEXT_LENGTH:
+            raise ValueError(f'Text length must not exceed {MAX_TEXT_LENGTH} characters')
+
+        return lpa_string
 
     def encode_esim(
         self,
@@ -153,45 +216,24 @@ class QREncoder:
         activation_code: str,
         confirmation_code: Optional[str] = None,
         oid: Optional[str] = None,
-        **kwargs
+        **kwargs: Any,
     ) -> Dict[str, Any]:
-        """
-        Encode eSIM data into QR code
+        """Encode eSIM LPA parameters into a QR code."""
+        lpa_string = self.build_lpa_string(
+            sm_dp_address=sm_dp_address,
+            activation_code=activation_code,
+            confirmation_code=confirmation_code,
+            oid=oid,
+        )
 
-        Args:
-            sm_dp_address: SM-DP+ server address
-            activation_code: Activation code for the eSIM
-            confirmation_code: Optional confirmation code
-            oid: Optional OID
-            **kwargs: Additional QR code generation parameters
-
-        Returns:
-            Dictionary with QR code image data
-        """
-        # Construct LPA string
-        lpa_parts = ['LPA:1', sm_dp_address, activation_code]
-
-        if confirmation_code:
-            lpa_parts.append(confirmation_code)
-        elif oid:  # Need empty confirmation code if OID is present
-            lpa_parts.append('')
-
-        if oid:
-            lpa_parts.append(oid)
-
-        lpa_string = '$'.join(lpa_parts)
-
-        # Generate QR code with eSIM data
         result = self.encode_text(lpa_string, **kwargs)
-        if result.get('success'):
-            result['esim_format'] = True
-            result['esim_components'] = {
-                'sm_dp_address': sm_dp_address,
-                'activation_code': activation_code,
-                'confirmation_code': confirmation_code,
-                'oid': oid
-            }
-
+        result['esim_format'] = True
+        result['esim_components'] = {
+            'sm_dp_address': sm_dp_address.strip(),
+            'activation_code': activation_code.strip(),
+            'confirmation_code': confirmation_code.strip() if confirmation_code else None,
+            'oid': oid.strip() if oid else None,
+        }
         return result
 
     def encode_with_logo(
@@ -199,70 +241,45 @@ class QREncoder:
         text: str,
         logo_path: str,
         logo_size_ratio: float = 0.3,
-        **kwargs
+        **kwargs: Any,
     ) -> Dict[str, Any]:
-        """
-        Encode text into QR code with embedded logo
+        """Encode text into a QR code with an embedded center logo without singleton state."""
+        if isinstance(logo_size_ratio, bool) or not isinstance(logo_size_ratio, (int, float)):
+            raise ValueError('logo_size_ratio must be a number between 0.05 and 0.5')
+        if logo_size_ratio <= 0 or logo_size_ratio > 0.5:
+            raise ValueError('logo_size_ratio must be between 0.05 and 0.5')
 
-        Args:
-            text: Text to encode
-            logo_path: Path to logo image
-            logo_size_ratio: Logo size relative to QR code (0-1)
-            **kwargs: Additional QR code parameters
+        kwargs['error_correction'] = 'H'
+        result = self.encode_text(text, **kwargs)
 
-        Returns:
-            Dictionary with QR code image data
-        """
-        try:
-            # Generate base QR code with high error correction
-            kwargs['error_correction'] = 'H'  # Need high correction for logo
-            result = self.encode_text(text, **kwargs)
-
-            if not result.get('success'):
-                return result
-
-            # Open QR code and logo images
-            qr_img = self.last_qr_image
-            logo = Image.open(logo_path)
-
-            # Calculate logo size
+        qr_bytes = base64.b64decode(result['image_base64'])
+        with Image.open(io.BytesIO(qr_bytes)) as raw_qr_img, Image.open(logo_path) as raw_logo:
+            qr_img = raw_qr_img.convert('RGBA')
             qr_width, qr_height = qr_img.size
-            logo_size = int(min(qr_width, qr_height) * logo_size_ratio)
-
-            # Resize logo
-            logo = logo.resize((logo_size, logo_size), Image.Resampling.LANCZOS)
-
-            # Paste logo in center
+            logo_size = max(1, int(min(qr_width, qr_height) * logo_size_ratio))
+            logo = raw_logo.convert('RGBA').resize((logo_size, logo_size), Image.Resampling.LANCZOS)
             logo_pos = ((qr_width - logo_size) // 2, (qr_height - logo_size) // 2)
-            qr_img.paste(logo, logo_pos)
+            qr_img.paste(logo, logo_pos, logo)
 
-            # Convert to base64
             buffered = io.BytesIO()
-            qr_img.save(buffered, format="PNG")
-            img_base64 = base64.b64encode(buffered.getvalue()).decode()
+            qr_img.convert('RGB').save(buffered, format='PNG')
+            img_base64 = base64.b64encode(buffered.getvalue()).decode('ascii')
 
-            result['image_base64'] = img_base64
-            result['image_data_url'] = f'data:image/png;base64,{img_base64}'
-            result['has_logo'] = True
-
-            return result
-
-        except Exception as e:
-            return {
-                'success': False,
-                'error': f'Failed to add logo: {str(e)}'
-            }
+        result['image_base64'] = img_base64
+        result['image_data_url'] = f'data:image/png;base64,{img_base64}'
+        result['has_logo'] = True
+        return result
 
     def _get_module_drawer(self, style: str):
-        """Get module drawer based on style name"""
+        """Get module drawer based on style name."""
         styles = {
             'square': SquareModuleDrawer(),
             'rounded': RoundedModuleDrawer(),
             'circle': CircleModuleDrawer(),
-            'gapped': GappedSquareModuleDrawer()
+            'gapped': GappedSquareModuleDrawer(),
         }
         return styles.get(style)
 
     def _is_esim_format(self, text: str) -> bool:
-        """Check if text is in eSIM LPA format"""
+        """Check if text is in eSIM LPA format."""
         return text.startswith('LPA:')
