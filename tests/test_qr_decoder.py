@@ -249,3 +249,19 @@ def test_parse_lpa_validates_format_and_length(client):
 
     bad_prefix = client.post('/api/parse-lpa', json={'lpa_string': 'NOTLPA:1$foo$bar'})
     assert bad_prefix.status_code == 400
+
+
+def test_systemd_unit_and_requirements_hardening():
+    repo_root = Path(__file__).resolve().parent.parent
+    unit_text = (repo_root / 'qr-decoder.service').read_text(encoding='utf-8')
+    assert 'User=qrdecoder' in unit_text
+    assert 'User=root' not in unit_text
+    assert '--bind 127.0.0.1:56678' in unit_text
+    assert '0.0.0.0' not in unit_text
+    assert 'NoNewPrivileges=true' in unit_text
+
+    reqs = (repo_root / 'requirements.txt').read_text(encoding='utf-8')
+    assert 'Flask==3.1.1' in reqs
+    assert 'Werkzeug==3.1.3' in reqs
+    assert 'Pillow==11.3.0' in reqs
+

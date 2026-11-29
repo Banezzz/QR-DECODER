@@ -14,7 +14,7 @@ A privacy-focused QR code encoder and decoder with special support for eSIM LPA 
 - **Client-Side Mode**: All processing happens in your browser, no data sent to server
 - **Server-Side Mode**: For trusted environments with faster processing
 - **Hybrid Mode**: Choose processing mode based on your needs
-- **No Data Storage**: Uploaded files are immediately deleted after processing
+- **No Data Storage**: Uploaded images are decoded strictly in memory via `io.BytesIO` without touching disk or retaining payloads in server RAM
 - **No Logging**: User data is not logged or stored
 
 ## Quick Start
@@ -42,7 +42,7 @@ pip install -r requirements.txt
 python app.py
 ```
 
-Open your browser and navigate to: `http://localhost:5000`
+Open your browser and navigate to: `http://127.0.0.1:56678`
 
 ### Option 2: Docker Deployment (Optional)
 
@@ -50,8 +50,8 @@ Open your browser and navigate to: `http://localhost:5000`
 # Build Docker image
 docker build -t qr-decoder .
 
-# Run container
-docker run -p 5000:5000 qr-decoder
+# Run container bound to loopback
+docker run -p 127.0.0.1:56678:56678 qr-decoder
 ```
 
 ## Installation Details
@@ -123,17 +123,30 @@ python app.py
 
 ### Production Deployment
 
-For production deployment, set these environment variables:
+For production deployment, run under a dedicated non-root user (`qrdecoder`) behind a reverse proxy or tunnel bound to `127.0.0.1:56678` using the included `qr-decoder.service`:
 
 ```bash
-# Set to production mode
+# Create non-root service account and install directory
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin qrdecoder
+sudo mkdir -p /etc/qr-decoder
+printf 'SECRET_KEY=%s\n' "$(python3 -c 'import secrets; print(secrets.token_hex(32))')" | sudo tee /etc/qr-decoder/qr-decoder.env >/dev/null
+sudo chmod 600 /etc/qr-decoder/qr-decoder.env
+sudo chown root:qrdecoder /etc/qr-decoder/qr-decoder.env
+
+# Install and enable systemd unit
+sudo cp qr-decoder.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now qr-decoder
+```
+
+Environment variables:
+
+```bash
 export FLASK_ENV=production
-
-# Set a secure secret key
-export SECRET_KEY=your-secure-secret-key-here
-
-# Optional: Set privacy mode
-export PRIVACY_MODE=client  # Recommended for public deployments
+export SECRET_KEY=your-64-char-random-hex-secret
+export PRIVACY_MODE=hybrid  # Options: client, server, hybrid
+export HOST=127.0.0.1
+export PORT=56678
 ```
 
 ## Usage Guide
@@ -223,7 +236,7 @@ import requests
 import base64
 
 # Encode QR Code
-response = requests.post('http://localhost:5000/api/encode', json={
+response = requests.post('http://127.0.0.1:56678/api/encode', json={
     'text': 'Hello World',
     'style': 'circle',
     'fill_color': '#000000',
@@ -235,7 +248,7 @@ qr_data = response.json()
 with open('qrcode.png', 'rb') as f:
     image_base64 = base64.b64encode(f.read()).decode()
 
-response = requests.post('http://localhost:5000/api/decode', json={
+response = requests.post('http://127.0.0.1:56678/api/decode', json={
     'image': image_base64
 })
 decoded = response.json()
@@ -246,25 +259,28 @@ print(decoded['data'])
 
 ```
 QR-DECODER/
-├── app.py                 # Flask application
+├── app.py                 # Flask application (default 127.0.0.1:56678)
+├── qr-decoder.service     # Hardened non-root systemd service unit
 ├── requirements.txt       # Python dependencies
-├── .gitignore            # Git ignore rules
-├── README.md             # This file
+├── pyproject.toml         # Pytest configuration
+├── .gitignore             # Git ignore rules
+├── README.md              # Documentation
 │
-├── core/                 # Core processing modules
+├── core/                  # Core processing modules
 │   ├── __init__.py
-│   ├── decoder.py        # QR decoding logic
-│   └── encoder.py        # QR encoding logic
+│   ├── decoder.py         # Stateless in-memory QR decoding
+│   └── encoder.py         # Bounded stateless QR encoding
 │
-├── static/              # Frontend assets
-│   ├── style.css       # Styling
-│   ├── script.js       # Main JavaScript
-│   └── qr-client.js    # Client-side QR processing
+├── static/                # Frontend assets
+│   ├── style.css          # Styling
+│   ├── script.js          # Main JavaScript
+│   └── qr-client.js       # Client-side QR processing
 │
-├── templates/           # HTML templates
-│   └── index.html      # Main interface
+├── templates/             # HTML templates
+│   └── index.html         # Main interface
 │
-└── uploads/            # Temporary file storage (auto-created)
+└── tests/                 # Unit tests
+    └── test_qr_decoder.py
 ```
 
 ## Troubleshooting
@@ -282,9 +298,9 @@ QR-DECODER/
 - Try different browser
 
 **Server won't start**
-- Check port 5000 is not in use
+- Check port 56678 is not in use
 - Verify all dependencies installed correctly
-- Check Python version (3.8+ required)
+- Check Python version (3.10+ recommended)
 
 **eSIM QR not working on device**
 - Verify LPA string format is correct
